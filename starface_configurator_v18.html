@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: #FCE80C; color: #1a1a1a; min-height: 100vh; }
+  .app { max-width: 1200px; margin: 0 auto; padding: 28px 24px 48px; }
+  .layout { display: grid; grid-template-columns: 1fr 380px; gap: 24px; align-items: stretch; }
+
+  .viewer-panel { background: white; border-radius: 20px; border: 2px solid #1a1a1a; box-shadow: 6px 6px 0 #1a1a1a; overflow: hidden; display: flex; flex-direction: column; }
+  .viewer-canvas { flex: 1; min-height: 0; position: relative; }
+  #three-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .controls { display: flex; flex-direction: column; gap: 20px; }
+  .pack-card { background: white; border-radius: 20px; border: 2px solid #1a1a1a; box-shadow: 4px 4px 0 #1a1a1a; padding: 18px 18px 20px; }
+  .pack-card-title { font-size: 16px; font-weight: 700; margin-bottom: 16px; }
+  .star-row { display: flex; align-items: flex-end; gap: 8px; }
+  .star-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; position: relative; flex: 1; }
+  .star-slot svg { width: 100%; height: auto; display: block; transition: transform 0.12s; overflow: visible; }
+  .star-slot:hover svg { transform: scale(1.06); }
+  .star-slot.active svg { transform: scale(1.04); }
+  .slot-label { font-size: 11px; font-weight: 500; color: #888; text-align: center; min-height: 14px; white-space: nowrap; }
+  .slot-remove { position: absolute; top: -6px; right: -2px; width: 18px; height: 18px; background: white; border: 1.5px solid #ccc; border-radius: 50%; font-size: 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #888; opacity: 0; transition: opacity 0.15s; z-index: 2; }
+  .star-slot:hover .slot-remove { opacity: 1; }
+  .slot-remove:hover { background: #f0f0f0; }
+
+  .color-section { padding: 0 2px; }
+  .color-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .color-star { cursor: pointer; }
+  .color-star svg { width: 100%; height: auto; display: block; transition: transform 0.12s; overflow: visible; }
+  .color-star:hover svg { transform: scale(1.1); }
+  .color-star.selected svg { transform: scale(1.06); }
+
+  .add-btn { width: 100%; background: white; border: 2px solid #1a1a1a; border-radius: 14px; padding: 18px; font-family: 'DM Sans', sans-serif; font-size: 15px; font-weight: 500; color: #bbb; cursor: pointer; box-shadow: 4px 4px 0 #1a1a1a; transition: transform 0.1s, box-shadow 0.1s, color 0.2s; }
+  .add-btn.ready { color: #1a1a1a; }
+  .add-btn:hover { transform: translate(-2px,-2px); box-shadow: 6px 6px 0 #1a1a1a; }
+  .add-btn:active { transform: translate(2px,2px); box-shadow: 2px 2px 0 #1a1a1a; }
+
+  @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="layout">
+    <div class="viewer-panel">
+      <div class="viewer-canvas" id="viewer-canvas">
+        <canvas id="three-canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="pack-card">
+        <div class="pack-card-title">build your own pack</div>
+        <div class="star-row" id="star-row"></div>
+      </div>
+      <div class="color-section">
+        <div class="color-grid" id="color-grid"></div>
+      </div>
+      <button class="add-btn" id="add-btn" onclick="handleCTA()">add to bag</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const SINGLE_PTS = "448.92,235.16 517.52,371.18 668.08,394.39 559.91,501.67 584.37,652.03 448.92,582.31 313.47,652.03 337.92,501.67 229.75,394.39 380.32,371.18";
+const VB = "160 180 560 500"; // slightly expanded viewBox to give shadow room
+
+const COLORS = [
+  { name: '#F9423A', hex: '#F9423A' },
+  { name: '#643230', hex: '#643230' },
+  { name: '#FFC9E5', hex: '#FFC9E5' },
+  { name: '#FF40B4', hex: '#FF40B4' },
+  { name: '#FF734D', hex: '#FF734D' },
+  { name: '#EF6100', hex: '#EF6100' },
+  { name: '#EBAA00', hex: '#EBAA00' },
+  { name: '#5E7E29', hex: '#5E7E29' },
+  { name: '#92D500', hex: '#92D500' },
+  { name: '#9DE7D7', hex: '#9DE7D7' },
+  { name: '#00C4B3', hex: '#00C4B3' },
+  { name: '#B9D9EB', hex: '#B9D9EB' },
+  { name: '#0055B8', hex: '#0055B8' },
+  { name: '#002F6D', hex: '#002F6D' },
+  { name: '#753BBD', hex: '#753BBD' },
+  { name: '#C0ADE7', hex: '#C0ADE7' },
+  { name: '#2D2A26', hex: '#2D2A26' },
+  { name: '#898C8D', hex: '#898C8D' },
+  { name: '#EBEEF0', hex: '#EBEEF0' },
+  { name: '#FFFFFF', hex: '#FFFFFF' },
+];
+
+let selectedSlot = 0;
+let starColors = [null, null, null, null];
+
+// ---- THREE.JS ----
+const canvas = document.getElementById('three-canvas');
+const container = document.getElementById('viewer-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0xffffff, 1);
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+camera.position.set(0, 0, 9);
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const key = new THREE.DirectionalLight(0xffffff, 1.2);
+key.position.set(5, 8, 7); key.castShadow = true; scene.add(key);
+const fill = new THREE.DirectionalLight(0xfff0f8, 0.5);
+fill.position.set(-6, 2, 4); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xe8f4ff, 0.3);
+rim.position.set(0, -5, -4); scene.add(rim);
+
+const RAW_PTS = [
+  [448.92,235.16],[517.52,371.18],[668.08,394.39],[559.91,501.67],
+  [584.37,652.03],[448.92,582.31],[313.47,652.03],[337.92,501.67],
+  [229.75,394.39],[380.32,371.18]
+];
+const cxS = 448.92, cyS = (235.16 + 652.03) / 2, scS = 1 / 200;
+const starShape = new THREE.Shape();
+RAW_PTS.forEach(([x, y], i) => {
+  const nx = (x - cxS) * scS, ny = -(y - cyS) * scS;
+  i === 0 ? starShape.moveTo(nx, ny) : starShape.lineTo(nx, ny);
+});
+starShape.closePath();
+const geom = new THREE.ExtrudeGeometry(starShape, {
+  depth: 0.055, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018, bevelSegments: 4
+});
+geom.center();
+geom.computeBoundingSphere();
+const starRadius = geom.boundingSphere.radius;
+
+const BASE_POSITIONS = [
+  new THREE.Vector3(-1.35,  1.05, 0),
+  new THREE.Vector3( 1.35,  1.05, 0),
+  new THREE.Vector3(-1.35, -1.05, 0),
+  new THREE.Vector3( 1.35, -1.05, 0),
+];
+const SPIN_AXES = [
+  new THREE.Vector3(0.3,  1.0,  0.15).normalize(),
+  new THREE.Vector3(-0.2, 1.0,  0.25).normalize(),
+  new THREE.Vector3(0.15, 1.0, -0.2).normalize(),
+  new THREE.Vector3(-0.25,1.0,  0.1).normalize(),
+];
+const SPIN_SPEEDS   = [0.006, 0.005, 0.0055, 0.007];
+const FLOAT_OFFSETS = [0, 1.2, 2.4, 3.7];
+const FLOAT_AMP = 0.08, FLOAT_SPEED = 0.0008;
+
+const wrappers = [];
+const starMeshes = BASE_POSITIONS.map((pos, i) => {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.2, metalness: 0.08 });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.rotation.y = (i * Math.PI) / 2.5;
+  mesh.rotation.x = i * 0.3;
+  mesh.castShadow = true;
+  const wrapper = new THREE.Group();
+  wrapper.position.copy(pos);
+  wrapper.add(mesh);
+  scene.add(wrapper);
+  wrappers.push(wrapper);
+  return mesh;
+});
+
+function getFrustumAt(z) {
+  const dist = camera.position.z - z;
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist;
+  return { halfW: halfH * camera.aspect, halfH };
+}
+function resize() {
+  const w = container.offsetWidth, h = container.offsetHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(container);
+resize();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = Date.now() * FLOAT_SPEED;
+  const { halfW, halfH } = getFrustumAt(0);
+  const margin = starRadius * 0.75;
+  wrappers.forEach((wrapper, i) => {
+    starMeshes[i].rotateOnAxis(SPIN_AXES[i], SPIN_SPEEDS[i]);
+    wrapper.position.x = Math.max(-halfW + margin, Math.min(halfW - margin, BASE_POSITIONS[i].x + Math.cos(t * 0.7 + FLOAT_OFFSETS[i]) * FLOAT_AMP * 0.5));
+    wrapper.position.y = Math.max(-halfH + margin, Math.min(halfH - margin, BASE_POSITIONS[i].y + Math.sin(t + FLOAT_OFFSETS[i]) * FLOAT_AMP));
+  });
+  renderer.render(scene, camera);
+}
+animate();
+
+function updatePackViewer() {
+  starMeshes.forEach((mesh, i) => {
+    const c = starColors[i];
+    mesh.material.color.set(c ? c.hex : 0xdddddd);
+    mesh.material.roughness = c ? 0.18 : 0.28;
+  });
+}
+
+// SVG star — with optional embedded drop shadow filter for white
+function slotStarSVG(i) {
+  const c = starColors[i];
+  if (!c) {
+    return `<svg viewBox="${VB}" xmlns="http://www.w3.org/2000/svg" overflow="visible">
+      <polygon points="${SINGLE_PTS}" fill="none" stroke="#ccc" stroke-width="12" stroke-dasharray="28 14" stroke-linejoin="round"/>
+    </svg>`;
+  }
+  const isWhite = c.hex === '#FFFFFF';
+  const filterDef = isWhite ? `
+    <defs>
+      <filter id="wshadow" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="2" stdDeviation="8" flood-color="#000000" flood-opacity="0.2"/>
+      </filter>
+    </defs>` : '';
+  const filterAttr = isWhite ? 'filter="url(#wshadow)"' : '';
+  return `<svg viewBox="${VB}" xmlns="http://www.w3.org/2000/svg" overflow="visible">
+    ${filterDef}
+    <polygon points="${SINGLE_PTS}" fill="${c.hex}" stroke="none" stroke-linejoin="round" ${filterAttr}/>
+  </svg>`;
+}
+
+// Color grid swatch — white always gets shadow
+function colorSwatchSVG(hex) {
+  const isWhite = hex === '#FFFFFF';
+  const filterDef = isWhite ? `
+    <defs>
+      <filter id="wshadow2" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="2" stdDeviation="6" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>` : '';
+  const filterAttr = isWhite ? 'filter="url(#wshadow2)"' : '';
+  return `<svg viewBox="${VB}" xmlns="http://www.w3.org/2000/svg" overflow="visible">
+    ${filterDef}
+    <polygon points="${SINGLE_PTS}" fill="${hex}" stroke="none" ${filterAttr}/>
+  </svg>`;
+}
+
+function buildStarRow() {
+  const row = document.getElementById('star-row');
+  row.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const c = starColors[i];
+    const slot = document.createElement('div');
+    slot.className = 'star-slot' + (i === selectedSlot ? ' active' : '');
+    slot.innerHTML = slotStarSVG(i);
+    const label = document.createElement('div');
+    label.className = 'slot-label';
+    label.textContent = c ? c.name : '';
+    slot.appendChild(label);
+    if (c) {
+      const rm = document.createElement('div');
+      rm.className = 'slot-remove';
+      rm.innerHTML = '×';
+      rm.onclick = (e) => {
+        e.stopPropagation();
+        starColors[i] = null;
+        updatePackViewer();
+        buildStarRow(); buildColorGrid(); updateBtn();
+      };
+      slot.appendChild(rm);
+    }
+    slot.onclick = () => { selectedSlot = i; buildStarRow(); buildColorGrid(); };
+    row.appendChild(slot);
+  }
+}
+
+function buildColorGrid() {
+  const grid = document.getElementById('color-grid');
+  grid.innerHTML = '';
+  const cur = starColors[selectedSlot];
+  COLORS.forEach(c => {
+    const wrap = document.createElement('div');
+    const isSelected = cur && cur.hex === c.hex;
+    wrap.className = 'color-star' + (isSelected ? ' selected' : '');
+    wrap.innerHTML = colorSwatchSVG(c.hex);
+    wrap.title = c.name;
+    wrap.onclick = () => {
+      starColors[selectedSlot] = c;
+      updatePackViewer();
+      for (let i = 1; i <= 3; i++) {
+        const next = (selectedSlot + i) % 4;
+        if (!starColors[next]) { selectedSlot = next; buildStarRow(); buildColorGrid(); return; }
+      }
+      buildStarRow(); buildColorGrid(); updateBtn();
+    };
+    grid.appendChild(wrap);
+  });
+}
+
+function updateBtn() {
+  document.getElementById('add-btn').classList.toggle('ready', starColors.every(Boolean));
+}
+
+function handleCTA() {
+  if (!starColors.every(Boolean)) { alert('Pick a color for each of the 4 patches! ★'); return; }
+  alert(`★ Added to bag!\n\nYour mix:\n${starColors.map((c,i)=>`Patch ${i+1}: ${c.name}`).join('\n')}`);
+}
+
+buildStarRow(); buildColorGrid();
+</script>
+</body>
+</html>
